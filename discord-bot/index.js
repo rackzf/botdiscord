@@ -1,10 +1,19 @@
 require('dotenv').config();
-const { Client, GatewayIntentBits, Partials, Collection } = require('discord.js');
+const { Client, GatewayIntentBits, Partials, Collection, EmbedBuilder } = require('discord.js');
 const mongoose = require('mongoose');
 const express = require('express');
 const config = require('./config');
 const loadCommands = require('./handlers/commandLoader');
 const loadEvents = require('./handlers/eventLoader');
+
+// Global footer patch — adds "made by rackzf" to every embed automatically
+const _originalToJSON = EmbedBuilder.prototype.toJSON;
+EmbedBuilder.prototype.toJSON = function () {
+  if (!this.data.footer) {
+    this.setFooter({ text: 'made by rackzf' });
+  }
+  return _originalToJSON.call(this);
+};
 
 const client = new Client({
   intents: [
