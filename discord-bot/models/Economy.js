@@ -5,6 +5,8 @@ const economySchema = new Schema({
   userId: { type: String, required: true },
   balance: { type: Number, default: 0 },
   lastDaily: { type: Date, default: null },
+  lastWeekly: { type: Date, default: null },
+  lastWork: { type: Date, default: null },
 });
 
 economySchema.index({ guildId: 1, userId: 1 }, { unique: true });
