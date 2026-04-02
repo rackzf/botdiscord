@@ -22,16 +22,8 @@ client.prefix = config.defaultPrefix;
 
 // Express keep-alive server for UptimeRobot
 const app = express();
-
-app.get('/', (req, res) => {
-  res.send('✅ Chill Server Bot is running!');
-});
-
-const PORT = process.env.PORT || 3000;
-
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`[Express] Keep-alive server running on port ${PORT}`);
-});
+app.get('/', (req, res) => res.send('Bot is running'));
+app.listen(3000, '0.0.0.0', () => console.log('[Express] Keep-alive server running on port 3000'));
 
 // Connect to MongoDB then login
 mongoose
