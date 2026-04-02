@@ -1,5 +1,11 @@
+const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const Guild = require('../models/Guild');
+const GuildConfig = require('../models/GuildConfig');
+const AFK = require('../models/AFK');
 const config = require('../config');
+
+// Simple spam tracker (in-memory, resets each restart)
+const spamTracker = new Map();
 
 module.exports = {
   name: 'messageCreate',
@@ -14,6 +20,117 @@ module.exports = {
         if (guildData?.prefix) prefix = guildData.prefix;
       } catch (_) {}
 
+      // ── AFK: remove AFK if the author was AFK ──
+      try {
+        const afkEntry = await AFK.findOne({ guildId: message.guild.id, userId: message.author.id });
+        if (afkEntry) {
+          await AFK.deleteOne({ guildId: message.guild.id, userId: message.author.id });
+          const embed = new EmbedBuilder()
+            .setColor(config.successColor)
+            .setDescription(`✅ Welcome back <@${message.author.id}>! Your AFK has been removed.`);
+          const msg = await message.channel.send({ embeds: [embed] });
+          setTimeout(() => msg.delete().catch(() => {}), 5000);
+        }
+      } catch (_) {}
+
+      // ── AFK: notify if someone mentions an AFK user ──
+      try {
+        if (message.mentions.users.size > 0) {
+          for (const [, user] of message.mentions.users) {
+            const afkEntry = await AFK.findOne({ guildId: message.guild.id, userId: user.id });
+            if (afkEntry) {
+              const since = Math.floor(afkEntry.since.getTime() / 1000);
+              const embed = new EmbedBuilder()
+                .setColor(config.warnColor)
+                .setDescription(`💤 **${user.username}** is AFK: ${afkEntry.reason} — <t:${since}:R>`);
+              await message.channel.send({ embeds: [embed] });
+            }
+          }
+        }
+      } catch (_) {}
+
+      // ── Auto Moderation ──
+      try {
+        const gcfg = await GuildConfig.findOne({ guildId: message.guild.id });
+        if (gcfg) {
+          const isWhitelisted = gcfg.whitelistedUsers.includes(message.author.id);
+          const isMod = message.member?.permissions.has(PermissionFlagsBits.ManageMessages);
+
+          if (!isWhitelisted && !isMod) {
+            const content = message.content;
+
+            // Anti-link
+            if (gcfg.antilink && /https?:\/\/\S+/i.test(content)) {
+              await message.delete().catch(() => {});
+              const em = new EmbedBuilder().setColor(config.errorColor).setDescription('🔗 Links are not allowed in this server.');
+              const m = await message.channel.send({ embeds: [em] });
+              setTimeout(() => m.delete().catch(() => {}), 4000);
+              return;
+            }
+
+            // Anti-invite
+            if (gcfg.antiinvite && /(discord\.gg|discord\.com\/invite)\/\S+/i.test(content)) {
+              await message.delete().catch(() => {});
+              const em = new EmbedBuilder().setColor(config.errorColor).setDescription('🚫 Discord invites are not allowed here.');
+              const m = await message.channel.send({ embeds: [em] });
+              setTimeout(() => m.delete().catch(() => {}), 4000);
+              return;
+            }
+
+            // Anti-spam (5 messages in 5 seconds)
+            if (gcfg.antispam) {
+              const key = `${message.guild.id}-${message.author.id}`;
+              const now = Date.now();
+              const tracker = spamTracker.get(key) || { count: 0, first: now };
+              if (now - tracker.first < 5000) {
+                tracker.count++;
+              } else {
+                tracker.count = 1;
+                tracker.first = now;
+              }
+              spamTracker.set(key, tracker);
+              if (tracker.count >= 5) {
+                await message.delete().catch(() => {});
+                const em = new EmbedBuilder().setColor(config.errorColor).setDescription('⚠️ Stop spamming!');
+                const m = await message.channel.send({ embeds: [em] });
+                setTimeout(() => m.delete().catch(() => {}), 4000);
+                spamTracker.set(key, { count: 0, first: now });
+                return;
+              }
+            }
+
+            // Caps filter
+            if (gcfg.capsFilter && content.length >= 8) {
+              const upper = content.replace(/[^a-zA-Z]/g, '');
+              if (upper.length > 0) {
+                const pct = (upper.split('').filter((c) => c === c.toUpperCase()).length / upper.length) * 100;
+                if (pct >= gcfg.capsPercent) {
+                  await message.delete().catch(() => {});
+                  const em = new EmbedBuilder().setColor(config.errorColor).setDescription('🔤 Please avoid excessive caps.');
+                  const m = await message.channel.send({ embeds: [em] });
+                  setTimeout(() => m.delete().catch(() => {}), 4000);
+                  return;
+                }
+              }
+            }
+
+            // Blacklisted words
+            if (gcfg.blacklistedWords.length > 0) {
+              const lower = content.toLowerCase();
+              const found = gcfg.blacklistedWords.find((w) => lower.includes(w.toLowerCase()));
+              if (found) {
+                await message.delete().catch(() => {});
+                const em = new EmbedBuilder().setColor(config.errorColor).setDescription('🚫 Your message contained a blacklisted word.');
+                const m = await message.channel.send({ embeds: [em] });
+                setTimeout(() => m.delete().catch(() => {}), 4000);
+                return;
+              }
+            }
+          }
+        }
+      } catch (_) {}
+
+      // ── Command Handling ──
       if (!message.content.startsWith(prefix)) return;
 
       const args = message.content.slice(prefix.length).trim().split(/\s+/);
