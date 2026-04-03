@@ -2,10 +2,14 @@ const { EmbedBuilder, PermissionFlagsBits } = require('discord.js');
 const Guild = require('../models/Guild');
 const GuildConfig = require('../models/GuildConfig');
 const AFK = require('../models/AFK');
+const UserXP = require('../models/UserXP');
 const config = require('../config');
 
-// Simple spam tracker (in-memory, resets each restart)
 const spamTracker = new Map();
+
+function xpForLevel(level) {
+  return 5 * level * level + 50 * level + 100;
+}
 
 module.exports = {
   name: 'messageCreate',
@@ -13,7 +17,6 @@ module.exports = {
     try {
       if (message.author.bot || !message.guild) return;
 
-      // Fetch guild prefix from DB or use default
       let prefix = config.defaultPrefix;
       try {
         const guildData = await Guild.findOne({ guildId: message.guild.id });
@@ -59,7 +62,6 @@ module.exports = {
           if (!isWhitelisted && !isMod) {
             const content = message.content;
 
-            // Anti-link
             if (gcfg.antilink && /https?:\/\/\S+/i.test(content)) {
               await message.delete().catch(() => {});
               const em = new EmbedBuilder().setColor(config.errorColor).setDescription('🔗 Links are not allowed in this server.');
@@ -68,7 +70,6 @@ module.exports = {
               return;
             }
 
-            // Anti-invite
             if (gcfg.antiinvite && /(discord\.gg|discord\.com\/invite)\/\S+/i.test(content)) {
               await message.delete().catch(() => {});
               const em = new EmbedBuilder().setColor(config.errorColor).setDescription('🚫 Discord invites are not allowed here.');
@@ -77,7 +78,6 @@ module.exports = {
               return;
             }
 
-            // Anti-spam (5 messages in 5 seconds)
             if (gcfg.antispam) {
               const key = `${message.guild.id}-${message.author.id}`;
               const now = Date.now();
@@ -99,7 +99,6 @@ module.exports = {
               }
             }
 
-            // Caps filter
             if (gcfg.capsFilter && content.length >= 8) {
               const upper = content.replace(/[^a-zA-Z]/g, '');
               if (upper.length > 0) {
@@ -114,7 +113,6 @@ module.exports = {
               }
             }
 
-            // Blacklisted words
             if (gcfg.blacklistedWords.length > 0) {
               const lower = content.toLowerCase();
               const found = gcfg.blacklistedWords.find((w) => lower.includes(w.toLowerCase()));
@@ -129,6 +127,42 @@ module.exports = {
           }
         }
       } catch (_) {}
+
+      // ── XP & Level System ──
+      if (!message.content.startsWith(prefix)) {
+        try {
+          const xpCooldown = 60 * 1000;
+          const xpGain = Math.floor(Math.random() * 11) + 15;
+          let userData = await UserXP.findOne({ guildId: message.guild.id, userId: message.author.id });
+          if (!userData) {
+            userData = new UserXP({ guildId: message.guild.id, userId: message.author.id });
+          }
+          const now = Date.now();
+          if (!userData.lastXP || now - userData.lastXP.getTime() >= xpCooldown) {
+            userData.xp += xpGain;
+            userData.lastXP = new Date();
+            const xpNeeded = xpForLevel(userData.level);
+            if (userData.xp >= xpNeeded) {
+              userData.xp -= xpNeeded;
+              userData.level += 1;
+              try {
+                const gcfg = await GuildConfig.findOne({ guildId: message.guild.id });
+                const lvlChannelId = gcfg?.levelUpChannelId;
+                const lvlChannel = lvlChannelId
+                  ? message.guild.channels.cache.get(lvlChannelId)
+                  : message.channel;
+                if (lvlChannel) {
+                  const lvlEmbed = new EmbedBuilder()
+                    .setColor(config.embedColor)
+                    .setDescription(`🎉 <@${message.author.id}> leveled up to **Level ${userData.level}**!`);
+                  lvlChannel.send({ embeds: [lvlEmbed] }).catch(() => {});
+                }
+              } catch (_) {}
+            }
+            await userData.save();
+          }
+        } catch (_) {}
+      }
 
       // ── Command Handling ──
       if (!message.content.startsWith(prefix)) return;
