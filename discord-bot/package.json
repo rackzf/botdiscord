@@ -8,10 +8,15 @@
     "dev": "nodemon index.js"
   },
   "dependencies": {
+    "@discordjs/voice": "^0.19.2",
     "discord.js": "^14.16.3",
-    "mongoose": "^8.9.5",
+    "distube": "^5.2.3",
+    "dotenv": "^16.4.7",
     "express": "^4.21.2",
-    "dotenv": "^16.4.7"
+    "mongoose": "^8.9.5",
+    "openai": "^6.33.0",
+    "opusscript": "^0.0.8",
+    "tweetnacl": "^1.0.3"
   },
   "devDependencies": {
     "nodemon": "^3.1.9"

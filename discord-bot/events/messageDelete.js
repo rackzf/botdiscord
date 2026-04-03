@@ -6,6 +6,16 @@ module.exports = {
   name: 'messageDelete',
   async execute(message, client) {
     try {
+      // Store in snipe tracker
+      if (message.content && !message.author?.bot) {
+        client.snipes.set(message.channelId, {
+          content: message.content,
+          authorTag: message.author?.tag ?? 'Unknown',
+          authorAvatar: message.author?.displayAvatarURL({ dynamic: true }) ?? null,
+          timestamp: Date.now(),
+        });
+      }
+
       if (!message.guild || message.author?.bot) return;
 
       const guildData = await Guild.findOne({ guildId: message.guild.id });

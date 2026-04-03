@@ -19,6 +19,11 @@ module.exports = (client) => {
           continue;
         }
         client.commands.set(command.name, command);
+        if (command.aliases?.length) {
+          for (const alias of command.aliases) {
+            client.commands.set(alias, command);
+          }
+        }
         loaded++;
       } catch (err) {
         console.error(`[Commands] Failed to load ${file}:`, err.message);

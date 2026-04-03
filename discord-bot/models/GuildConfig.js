@@ -22,6 +22,10 @@ const guildConfigSchema = new Schema({
   capsPercent: { type: Number, default: 70 },
   blacklistedWords: { type: [String], default: [] },
   whitelistedUsers: { type: [String], default: [] },
+  // Levels
+  levelUpChannelId: { type: String, default: null },
+  // Verification
+  verifyRoleId: { type: String, default: null },
 });
 
 module.exports = model('GuildConfig', guildConfigSchema);
